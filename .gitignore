@@ -1,0 +1,8 @@
+# 使い捨ての HTML 資料。維持しない
+scratch/
+
+# コミットしない作業ファイル
+.hec-local/
+
+node_modules/
+*.log
