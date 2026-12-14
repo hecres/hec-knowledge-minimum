@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{資料タイトル}}</title>
+<style>
+  :root{
+    --bg:#f4f6f8; --bg2:#ffffff; --bg3:#e9edf2; --line:#d8dee7;
+    --txt:#2e3440; --muted:#5b6675; --dim:#8a94a4;
+    /* アクセント色（カードや見出しの分類に使う。意味は資料ごとに割当） */
+    --c1:#c26a3d; --c2:#4a7ab0; --c3:#679a4b; --c4:#3d96ad;
+    --clean:#2f9184; --accent:#8f6aae; --legacy:#c34f5b; --gold:#b18a2f;
+    --chip:#edf0f4; --shadow:0 2px 12px rgba(46,52,64,.08);
+    /* 目次の幅。目次の幅調整スクリプトが書き換える */
+    --toc:212px;
+    /* 目次と本文の列間。中央に幅 2px の分割線を引き、左右に 36px ずつ空ける */
+    --toc-gap:74px;
+    /* 位置のヘッダの高さ（1行の表示）。ページ内リンクの飛び先の余白と、今読んでいる位置の判定に使う */
+    --ph-h:33px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font-family:"Hiragino Kaku Gothic ProN","Yu Gothic UI","Segoe UI",Meiryo,sans-serif;
+    line-height:1.7;font-size:15px}
+  a{color:#2f6f9f;text-decoration:none}a:hover{text-decoration:underline}
+  b{color:#1f2733}
+  code{background:var(--chip);padding:.1em .45em;border-radius:5px;font-family:Consolas,monospace;font-size:.85em;color:#9a5b16}
+  .en{color:var(--dim);font-size:.85em;font-style:normal}
+  /* ページの下端の余白（90px）は、本文の列（.layout>main）が持つ */
+  .wrap{max-width:none;margin:0 auto;padding:0 26px}
+
+  /* 種別色。資料ビューアの一覧（doc-viewer-dashboard.html の CATEGORIES）と同じ色で、資料の種別を冒頭で示す。
+     REPORT 紫 #7e5fb0 / PLAN 赤紫 #b04f8f / COMMIT 青 #3c78b8 / MINUTES（議事録）緑 #3f8f5a / REFERENCE（git 追跡中の永続資料）#6e7f99。
+     ビューア側の定義を変えたらここも揃える。
+     color-mix を解さないブラウザでは、先に書いた無彩色のグラデーションがそのまま残る */
+  header.hero{--cat:#7e5fb0;
+    background:linear-gradient(150deg,#dde5ee 0%,#d6e4df 55%,#e0d9ec 100%);
+    background:linear-gradient(150deg,color-mix(in srgb, var(--cat) 8%, #fff) 0%,color-mix(in srgb, var(--cat) 22%, #fff) 100%);
+    border-top:4px solid var(--cat);border-bottom:1px solid var(--line);padding:36px 26px 34px}
+  .eyebrow{color:var(--cat);letter-spacing:.18em;font-size:12px;font-weight:700;text-transform:uppercase}
+  h1{font-size:32px;margin:.25em 0 0;color:#1f2733}
+
+  .layout{position:relative;display:grid;grid-template-columns:var(--toc) 1fr;column-gap:var(--toc-gap);margin-top:28px}
+  /* グリッドの本文列が長いコード行で押し広げられ、横にはみ出すのを防ぐ（長い行はコードブロックの中で横にスクロールする）。
+     ページの下端の余白を本文の列に持たせ、2カラムの枠をページの下端まで伸ばす。
+     余白が枠の外にあると、ページの下端で目次（sticky）が枠の下端に押し上げられ、目次の下端が動く */
+  .layout>main{min-width:0;padding-bottom:90px}
+  /* 上端の 38px は開閉ボタンの置き場 */
+  nav.toc{position:sticky;top:18px;align-self:start;font-size:13.5px;line-height:1.5;padding:38px 0 0}
+  /* 目次の一覧（.toc-list）：目次の項目（.grp と a）を包む。目次を画面の高さに収め、一覧だけをスクロールする。
+     一覧の外（上端の開閉ボタン等）はスクロールせず、常に見せる。
+     目次の高さは「読み手の操作を助ける表示」のスクリプトが表示の位置に合わせ、目次の下端を画面の下端から 18px に保つ。
+     一覧で包んでいない目次（古い書き方）には効かせず、目次の全体をそのまま並べる。
+     条件は :where で包んで nav.toc と同じ強さにし、後に書いた画面幅 880px 以下の規則（目次を隠す）と印刷の規則が勝つようにする */
+  nav.toc:where(:has(>.toc-list)){display:flex;flex-direction:column;height:calc(100vh - 36px);--toc-sb-gap:12px}
+  /* 一覧：今読んでいる項目の太い線（左へ 1px はみ出す）が切れないよう、左に 2px の余白を足して同じだけ戻す。
+     スクロールバーの置き場は常に取り（scrollbar-gutter）、項目の右端とスクロールバーの間を --toc-sb-gap だけ空ける。
+     一覧の外に置く要素は、右の余白を calc(var(--toc-sb,0px) + var(--toc-sb-gap,0px)) にすると、右端が一覧の項目の右端にそろう。
+     スクロールバーの幅（--toc-sb）は、同じスクリプトが一覧から測って目次に与える */
+  nav.toc>.toc-list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;
+    margin:0 0 0 -2px;padding:0 var(--toc-sb-gap) 4px 2px}
+  /* 右端の余白は、今読んでいる項目の背景の中で文字が端に付かないようにする */
+  nav.toc a{position:relative;display:block;color:var(--muted);padding:3px 6px 3px 10px}
+  nav.toc a:hover{color:var(--txt);text-decoration:none}
+  /* TOC のカテゴリラベル（本文の .cat と同じ「ラベル+右への罫線」形式。塗りつぶしチップにしない） */
+  nav.toc .grp{display:flex;align-items:center;gap:8px;margin:12px 0 3px}
+  nav.toc .grp:first-child,nav.toc .toc-toggle+.grp{margin-top:2px}
+  nav.toc .grp span{color:var(--dim);font-size:11px;font-weight:700;letter-spacing:.12em}
+  nav.toc .grp::after{content:"";flex:1;border-top:2px solid var(--line)}
+  /* 大項目の線：項目の左に、大項目（.grp）ごとの色の縦線を1本引く。線は大項目の最初の項目から最後の項目まで、項目の間を空けずに続く。
+     色は本文の HTML で .grp の --grp に与え（例: style="--grp:var(--gold)"）、「読み手の操作を助ける表示」のスクリプトが
+     後ろに続く項目（次の .grp まで）へ写す。--grp の無い大項目の線は罫線の色になる */
+  nav.toc a::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--grp,var(--line));opacity:.6}
+  /* 今読んでいる項目（スクリプトが aria-current を付ける）：行の全幅に大項目の色を薄く敷き、文字を濃い太字にする。
+     線のうちその項目の部分を太く濃くする。color-mix を解さないブラウザでは、先に書いた無彩色の背景が残る */
+  nav.toc a[aria-current="location"]{color:#1f2733;font-weight:700;border-radius:0 5px 5px 0;
+    background:rgba(46,52,64,.06);background:color-mix(in srgb,var(--grp,var(--line)) 14%,transparent)}
+  nav.toc a[aria-current="location"]::before{left:-1px;width:4px;border-radius:2px;opacity:1}
+  /* 目次の開閉ボタンと幅つまみ（目次の幅調整スクリプトが差し込む。資料ビューアのサイドメニューと同じ操作） */
+  .toc-toggle{position:absolute;top:0;left:0;width:28px;height:28px;display:flex;align-items:center;justify-content:center;
+    padding:0;background:var(--bg2);border:1px solid var(--line);border-radius:8px;color:#3d4757;cursor:pointer}
+  .toc-toggle:hover{background:var(--bg3)}
+  .toc-toggle svg{width:16px;height:16px}
+  .toc-toggle .bar{transition:transform .15s}
+  /* つまみは列間の中央に本文の高さいっぱいで置き、分割線を引いて掴む場所を示す */
+  .toc-grip{position:absolute;top:0;bottom:0;left:calc(var(--toc) + var(--toc-gap) / 2 - 5px);width:10px;cursor:col-resize;touch-action:none}
+  .toc-grip::before{content:"";position:absolute;top:0;bottom:0;left:4px;width:2px;background:var(--line)}
+  .toc-grip::after{content:"";position:absolute;top:0;bottom:0;left:2px;right:2px;border-radius:3px;transition:background .12s}
+  .toc-grip:hover::after,.toc-grip.dragging::after{background:var(--c4);opacity:.55}
+  body.toc-resizing{cursor:col-resize;user-select:none}
+  /* 畳んだ目次はボタンだけを残し、本文を左へ広げる。ボタンの位置は開閉で動かさない */
+  html.toc-collapsed .layout{grid-template-columns:28px 1fr;column-gap:24px}
+  html.toc-collapsed nav.toc{padding:28px 0 0}
+  html.toc-collapsed nav.toc>:not(.toc-toggle),html.toc-collapsed .toc-grip{display:none}
+  html.toc-collapsed .toc-toggle .bar{transform:translateX(-3px)}
+  /* 幅を内容に合わせるときの測定用。項目を折り返さずに並べた幅を測る。
+     全項目を太字で測り、今読んでいる項目が太字になっても折り返さないようにする。
+     一覧（.toc-list）のスクロールバーの置き場と右の余白も幅に含めて測る。目次の高さは変えずに測り、一覧を送った位置を保つ */
+  nav.toc.toc-measure{width:max-content}
+  nav.toc.toc-measure a,nav.toc.toc-measure .grp span{white-space:nowrap}
+  nav.toc.toc-measure a{font-weight:700}
+
+  /* 本文側のカテゴリ見出し（TOC の .grp と1対1で対応。TOC と同じ控えめなラベル表示） */
+  .cat{display:flex;align-items:center;gap:12px;margin:0 0 22px}
+  .cat span{color:var(--dim);font-size:12px;font-weight:700;letter-spacing:.14em}
+  .cat::after{content:"";flex:1;border-top:2px solid var(--line)}
+
+  section{margin:0 0 50px;scroll-margin-top:18px}
+  /* ページ内リンクの飛び先を、位置のヘッダの下に出す。
+     見出し（h2）を持つセクションは、見出しが見えている間ヘッダを出さないため対象外（上の 18px のまま）。
+     見出しを持たないセクション（data-ph）は、飛んだ直後からヘッダが出るため対象にする */
+  main [id]:not(section),main section[data-ph]{scroll-margin-top:calc(var(--ph-h) + 10px)}
+  h2{font-size:22px;margin:0 0 6px;padding-bottom:10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:11px;color:#1f2733}
+  /* 見出しの印の色は、セクションが属する大項目の色（目次の .grp の --grp と同じ色）にする */
+  h2 .ic{width:9px;height:23px;border-radius:3px;display:inline-block}
+  p.lead{color:var(--muted);margin:.3em 0 1em}
+  /* 番号付きリストの番号だけを太字にする。項目の本文は太字にしない。
+     手順（ol.steps）の番号は丸の中に描く別の部品のため対象外 */
+  main ol:not(.steps)>li::marker{font-weight:700}
+
+  .diagram{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:22px;margin:16px 0;box-shadow:var(--shadow);overflow-x:auto}
+  .diagram .cap{color:var(--dim);font-size:12.5px;margin-top:10px;text-align:left;padding-left:100px}
+  /* 画像：文中・表のセルの画像は縮小した見本と説明（クリックで原寸を開く）。画像だけの段落は図として折り返して並べる */
+  a.thumb{display:inline-flex;flex-direction:column;align-items:center;gap:4px;margin:2px 0;color:var(--muted);vertical-align:top}
+  a.thumb:hover{text-decoration:none}
+  a.thumb img{display:block;max-width:140px;max-height:140px;object-fit:contain;background:var(--bg2);border:1px solid var(--line);border-radius:8px}
+  a.thumb:hover img{border-color:#2f6f9f}
+  a.thumb span{font-size:12px}
+  .figs{display:flex;flex-wrap:wrap;gap:16px;margin:16px 0}
+  .fig{margin:0;max-width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:var(--shadow)}
+  .fig img{display:block;max-width:100%;height:auto;border-radius:8px}
+  .fig figcaption{color:var(--dim);font-size:12.5px;margin-top:8px}
+  .mermaid{display:flex;justify-content:flex-start;padding-left:100px}
+  .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px}
+  /* コードブロック（コマンド・コード例。インラインは <code> を使う） */
+  pre.code{background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0;
+    font-family:Consolas,monospace;font-size:12.8px;color:#3a4454;line-height:1.6;overflow-x:auto}
+  pre.code code{background:none;padding:0;color:inherit;font-size:inherit}
+  /* ツリー図（罫線はCSSボーダーで描画する。文字罫線は行間で途切れるため使わない） */
+  .tree{background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:12px 0;font-family:Consolas,monospace;font-size:12.8px;color:#46536b;overflow-x:auto}
+  .tree .root{color:#1f2733;font-weight:700;line-height:2}
+  .tree ul{list-style:none;margin:0;padding-left:22px}
+  .tree>ul{padding-left:6px}
+  .tree li{position:relative;padding-left:18px;line-height:2}
+  .tree li::before{content:"";position:absolute;left:0;top:0;bottom:0;border-left:1px solid #b9c2cf}
+  .tree li:last-child::before{height:1em;bottom:auto}
+  .tree li::after{content:"";position:absolute;left:0;top:1em;width:12px;border-top:1px solid #b9c2cf}
+  .tree b{color:#1f2733;font-weight:700}
+  .tree .f{display:inline-block;min-width:240px}
+  .tree .cm{color:var(--dim)}
+
+  /* コードブロック・ツリー図の帯と開閉。要素は「読み手の操作を助ける表示」のスクリプトが表示時に組み立てる。本文の HTML には書かない。
+     外枠の余白は、元の pre.code・div.tree に効いていた余白をスクリプトが写す */
+  .cb{background:var(--bg3);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  /* 上端の帯：左にコピーボタンとラベル、右に行数。8行以上のものは、コピーボタンを除きどこを押しても、下端の帯と同じ開閉をする。
+     8行未満のもの（.cb-static）は開閉しない。帯はドラッグの選択に入れない（帯をまたいで選ぶと、空行と行数の文字が入る） */
+  .cb-head{display:flex;align-items:center;gap:8px;padding:3px 12px 3px 6px;
+    background:#dfe4ea;border-bottom:1px solid var(--line);font-size:11.5px;line-height:1.5;cursor:pointer;
+    user-select:none;-webkit-user-select:none}
+  .cb.cb-static>.cb-head,.cb.cb-static>.cb-head>.cb-tg{cursor:default}
+  /* コピーボタン：目次の開閉ボタンと同じ形（角丸・枠・背景）を小ぶりにしたアイコン。押すとチェックのアイコンに替わる */
+  .cb-copy{flex:none;width:22px;height:22px;display:flex;align-items:center;justify-content:center;padding:0;
+    background:var(--bg2);border:1px solid var(--line);border-radius:6px;color:#3d4757;cursor:pointer}
+  .cb-copy:hover{background:var(--bg3)}
+  .cb-copy svg{width:13px;height:13px}
+  .cb-copy .cb-i-done{display:none}
+  .cb-copy.done{color:var(--clean);border-color:var(--clean)}
+  .cb-copy.done .cb-i-copy{display:none}
+  .cb-copy.done .cb-i-done{display:block}
+  .cb-copy.fail{color:var(--legacy);border-color:var(--legacy)}
+  /* ツリー図のコピーボタン（説明つき・名前だけの2つ）：アイコンの右に小さな文字を添えて見分ける */
+  .cb-copy.cb-copy-t{width:auto;gap:3px;padding:0 6px 0 5px;font:inherit;font-size:10.5px;font-weight:700;white-space:nowrap}
+  /* コピーできなかったときだけ、ボタンの横に短く出す */
+  .cb-msg{font-weight:700;color:var(--legacy)}
+  .cb-msg:empty{display:none}
+  /* ラベル：何のコードか・何の図か。文言は本文の pre.code・div.tree の data-label にあり、スクリプトはそれを出すだけ（推測で補わない）。
+     帯の中で1行に収め、狭いときは縮む（全文は title）。パスはフォルダの部分から省略記号で切り、ファイル名を最後まで残す。
+     ドラッグで選択しても入らない。コピーボタンと行数は縮めない（flex:none） */
+  .cb-label{flex:0 1 auto;min-width:0;display:flex;color:#3d4757;font-weight:700;white-space:nowrap;
+    user-select:none;-webkit-user-select:none}
+  .cb-label>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  /* 縮むのはフォルダの部分だけ。ファイル名は縮めず、ラベルの幅を超えるときだけ切る */
+  .cb-label>.cb-label-dir{flex:0 1 auto}
+  .cb-label>.cb-label-base{flex:none;max-width:100%}
+  .cb-count{flex:none;margin-left:auto;color:var(--dim)}
+  /* 開閉のボタン：帯のうちコピーボタンより右（開閉の目印・ラベル・行数）を包む。文字の形は変えず、帯の残りの幅いっぱいに広げる。
+     8行未満のものは、同じ並びを包むだけの要素（ボタンにしない）になる */
+  .cb-tg{flex:1;min-width:0;display:flex;align-items:center;gap:8px;margin:0;padding:0;border:0;border-radius:4px;
+    background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
+  .cb-tg:focus-visible{outline:2px solid var(--c2);outline-offset:2px}
+  /* 開閉の目印：三角。全部を見せているときは下向き、先頭の数行だけのときは右向き。
+     開閉のボタンの疑似要素で描く（要素にすると、帯をまたいで選択した文字列に改行が1つ増える）。8行未満のものには出さない */
+  .cb-tg::before{content:"";flex:none;width:0;height:0;margin:0 1px;border-left:4px solid transparent;border-right:4px solid transparent;
+    border-top:6px solid var(--muted);transition:transform .15s}
+  .cb.cb-fold:not(.cb-open)>.cb-head>.cb-tg::before{transform:rotate(-90deg)}
+  .cb.cb-static>.cb-head>.cb-tg::before{display:none}
+  .cb-body{position:relative}
+  /* 元の pre.code は外枠の中身になる。枠・背景・余白は外枠が持つ。
+     1列のグリッドに行を縦に並べ、全行の幅を最も長い行（枠より短ければ枠の幅）に揃える。
+     左右の余白は各行が持ち、縞模様を枠の両端まで、横にスクロールした先の右端まで引く */
+  .cb>.cb-body>pre.code{margin:0;border:0;border-radius:0;background:none;padding:10px 0 12px;counter-reset:cb-line;display:grid}
+  .cb-l{padding:0 16px 0 10px;counter-increment:cb-line}
+  /* 縞模様：1行おきに背景を少し明るくする。行番号の列も含めて行の全幅に効く */
+  .cb-l:nth-child(even){background:rgba(255,255,255,.5)}
+  /* 行番号：疑似要素で描くため、ドラッグで選択してコピーしても行番号は入らない */
+  .cb-l::before{content:counter(cb-line);display:inline-block;width:var(--cb-w,2ch);margin-right:14px;text-align:right;
+    color:#9aa4b2;user-select:none;-webkit-user-select:none}
+  /* 畳んだコードブロック：上の余白と先頭3行（行の高さ 1.6em × 3）だけを見せ、下を薄く消す */
+  .cb.cb-fold:not(.cb-open)>.cb-body>pre.code{max-height:calc(10px + 4.8em);overflow:hidden}
+  /* 元の div.tree も外枠の中身になる。枠・背景・外側の余白は外枠が持ち、内側の余白と見た目（太字のフォルダ名・灰色の説明）は変えない */
+  .cb>.cb-body>.tree{margin:0;border:0;border-radius:0;background:none}
+  /* 畳んだツリー図：上の余白と先頭3行（行の高さ 2em × 3）だけを見せ、下を薄く消す */
+  .cb.cb-fold:not(.cb-open)>.cb-body>.tree{max-height:calc(16px + 6em);overflow:hidden}
+  .cb.cb-fold:not(.cb-open)>.cb-body::after{content:"";position:absolute;left:0;right:0;bottom:0;height:28px;
+    background:linear-gradient(to bottom,transparent,var(--bg3));pointer-events:none}
+  /* 下端の帯：残りの行を開く・畳む */
+  .cb-more{user-select:none;-webkit-user-select:none;display:block;width:100%;font:inherit;font-size:12px;font-weight:700;color:var(--muted);background:#dfe4ea;
+    border:0;border-top:1px solid var(--line);padding:3px 0;cursor:pointer}
+  .cb-more:hover{color:var(--txt);background:#d6dde5}
+
+  /* 位置のヘッダ：画面の外へ出たセクションの見出し（h2）を、本文の列の上端に残す。見出しを持たないセクションは data-ph の文言を出す。
+     要素は「読み手の操作を助ける表示」のスクリプトが表示時に組み立てる。
+     高さ 0 の sticky の箱に帯を重ねて置き、本文を押し下げない。
+     背景を本文の列の外へ伸ばす幅：左は目次と本文の間の分割線まで（列間の中央にある幅 2px の線の右端）、
+     右は画面の右端まで（.wrap の左右の余白 26px） */
+  .ph{position:sticky;top:0;height:0;z-index:30;--ph-ext-l:calc(var(--toc-gap) / 2 - 1px);--ph-ext-r:26px}
+  /* 目次を畳んでいるときは、畳んだ目次のボタンの右の列間（24px）の中ほどまで */
+  html.toc-collapsed .ph{--ph-ext-l:12px}
+  /* 帯：文字は本文の列の左端から始める（左右 14px の余白の内側） */
+  .ph-bar{position:absolute;top:0;left:-14px;right:-14px;z-index:0;display:flex;align-items:center;padding:6px 14px 7px;
+    opacity:0;visibility:hidden;transform:translateY(-6px);transition:opacity .15s,transform .15s,visibility 0s linear .15s}
+  /* 帯の背景：後ろの本文が透けないよう不透明にする。影は下側だけに出し、分割線に掛けない。
+     列の外へ伸ばした部分はクリックを通し、目次の幅つまみを掴めるままにする */
+  .ph-bar::before{content:"";position:absolute;z-index:-1;top:0;bottom:0;
+    left:calc(14px - var(--ph-ext-l));right:calc(14px - var(--ph-ext-r));
+    background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 4px 14px rgba(46,52,64,.08);
+    clip-path:inset(0 0 -24px 0);pointer-events:none}
+  .ph.on>.ph-bar{opacity:1;visibility:visible;transform:none;transition:opacity .15s,transform .15s}
+  .ph-bar>a{display:flex;align-items:center;gap:8px;min-width:0;height:20px;line-height:20px;white-space:nowrap}
+  .ph-bar>a:hover{text-decoration:none}
+  .ph-bar>a:hover .ph-t{text-decoration:underline}
+  .ph-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .ph-bar>a.ph-sec{font-size:13.5px;font-weight:700;color:#1f2733}
+  .ph-ic{flex:none;width:5px;height:14px;border-radius:2px}
+  /* 画面幅 880px 以下（目次なし）は、画面の左端まで */
+  @media(max-width:880px){.ph,html.toc-collapsed .ph{--ph-ext-l:26px}}
+
+  /* 項目カード（1カード＝1概念。行構成は資料内で統一する） */
+  .egrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(370px,1fr));gap:16px;margin-top:12px}
+  .subhd{font-size:13.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:22px 0 4px;padding-bottom:5px;border-bottom:1px dashed var(--line)}
+  .ent{background:var(--bg2);border:1px solid var(--line);border-radius:13px;padding:15px 17px 14px;position:relative;overflow:hidden;box-shadow:var(--shadow)}
+  .ent::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--a)}
+  .ent .hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .ent h4{margin:0;font-size:16px;color:#1f2733;font-family:Consolas,monospace}
+  .ent .kind{font-size:10.5px;font-weight:700;color:#fff;background:var(--a);padding:1px 9px;border-radius:20px;white-space:nowrap}
+  .ent .row{font-size:12.7px;margin-top:9px}
+  .ent .row .lb{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-bottom:2px}
+  .ent .row .v{color:#3d4757}
+  .ent .row.keep .v{color:#3f7031}   /* ポジティブ系の行（維持・利点など） */
+  .ent .row .v code{font-size:.82em}
+  .ent .row ul.mini{list-style:none;margin:4px 0 0;padding:0}
+  .ent .row ul.mini li{padding:2px 0 2px 13px;position:relative;color:#3d4757;font-size:12.6px}
+  .ent .row.hide ul.mini li{color:#a63d49}   /* ネガティブ系の行（課題・隠蔽対象など） */
+  .ent .row ul.mini li::before{content:"–";position:absolute;left:0;color:var(--dim)}
+  .ent .row ul.mini li code{font-size:.82em}
+
+  /* 表（幅は内容に合わせる。100%に広げない。カード状+縞模様で行を追いやすくする） */
+  table.tbl{width:auto;max-width:100%;border-collapse:separate;border-spacing:0;font-size:13.3px;margin:12px 0;
+    background:var(--bg2);border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:var(--shadow)}
+  table.tbl th,table.tbl td{text-align:left;padding:9px 14px;vertical-align:top}
+  table.tbl th{background:var(--bg3);color:var(--muted);font-size:12px;letter-spacing:.06em;border-bottom:1px solid var(--line)}
+  table.tbl td{border-top:1px solid var(--line)}
+  table.tbl tbody tr:first-child td{border-top:none}
+  table.tbl tbody tr:nth-child(even) td{background:#f7f9fb}
+  table.tbl tr:hover td{background:rgba(46,52,64,.045)}
+  .ok{color:var(--clean);font-weight:700}
+  .mid{color:var(--gold);font-weight:700}
+  .ng{color:var(--legacy);font-weight:700}
+
+  /* コールアウト（1行目=言い切りタイトル、改行して本文。タイトル装飾は先頭の <b> のみで、本文中の <b> は通常の太字強調のまま） */
+  .note{background:#e9f4f2;border:1px solid #c3ddd8;border-left:3px solid var(--clean);border-radius:9px;padding:13px 16px;margin:14px 0;font-size:13.5px;color:#2c4a45}
+  .note>b:first-child{display:block;color:#22766b;margin-bottom:4px}
+  .warn{background:#f9ebed;border:1px solid #e6c8cd;border-left:3px solid var(--legacy);border-radius:9px;padding:13px 16px;margin:14px 0;font-size:13.5px;color:#5c333a}
+  .warn>b:first-child{display:block;color:#ad3b47;margin-bottom:4px}
+  .quote{background:#eef1f5;border:1px solid #d8dee7;border-left:3px solid var(--dim);border-radius:9px;padding:13px 16px;margin:14px 0;font-size:13.5px;color:#4a5566;font-style:italic}
+  .quote>b:first-child{display:block;color:var(--muted);font-style:normal;margin-bottom:4px}
+  .aside{background:#f7f1de;border:1px solid #e4d6ae;border-left:3px solid var(--gold);border-radius:9px;padding:13px 16px;margin:14px 0;font-size:13.5px;color:#57482a}
+  .aside>b:first-child{display:block;color:#8a6d1f;margin-bottom:4px}
+
+  /* 手順（番号付きステップの縦並び。先頭の <b> がタイトル行になる） */
+  ol.steps{list-style:none;margin:14px 0;padding:0;counter-reset:step}
+  ol.steps>li{position:relative;padding:0 0 18px 44px;counter-increment:step;font-size:13.5px}
+  ol.steps>li::before{content:counter(step);position:absolute;left:0;top:-1px;width:26px;height:26px;border-radius:50%;
+    background:var(--c2);color:#fff;font-weight:700;font-size:13px;text-align:center;line-height:26px}
+  ol.steps>li::after{content:"";position:absolute;left:12px;top:28px;bottom:4px;border-left:2px solid var(--line)}
+  ol.steps>li:last-child{padding-bottom:2px}
+  ol.steps>li:last-child::after{display:none}
+  ol.steps>li>b:first-child{display:block;margin-bottom:2px}
+
+  details.fold{background:var(--bg2);border:1px solid var(--line);border-radius:10px;margin:14px 0}
+  details.fold summary{cursor:pointer;padding:10px 15px;font-size:13.5px;font-weight:700;color:var(--muted)}
+  details.fold summary:hover{color:var(--txt)}
+  details.fold[open] summary{border-bottom:1px solid var(--line);color:var(--txt)}
+  details.fold>*:not(summary){margin:12px 16px}
+
+  footer.foot{border-top:1px solid var(--line);margin-top:46px;padding-top:20px;color:var(--dim);font-size:12.5px}
+
+  /* スクロールバー：ページ・目次の一覧・コードブロック等、すべてのスクロールバーを画面の淡い配色に合わせる。
+     つまみは罫線より少し濃い灰色の角丸、溝は透明にし、端の矢印を出さない。
+     Chromium 系は ::-webkit-scrollbar で描く（scrollbar-color・scrollbar-width を指定すると、こちらが効かなくなるため指定しない）。
+     ::-webkit-scrollbar を扱えないブラウザ（Firefox）では、scrollbar-color で色だけを合わせる */
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+  ::-webkit-scrollbar-thumb{background:#c5cdd8;border:2px solid transparent;border-radius:999px;background-clip:padding-box}
+  ::-webkit-scrollbar-thumb:hover{background-color:#a7b0bd}
+  ::-webkit-scrollbar-thumb:active{background-color:#8a94a4}
+  ::-webkit-scrollbar-button{display:none}
+  @supports not selector(::-webkit-scrollbar){
+    *{scrollbar-color:#c5cdd8 transparent}
+    nav.toc>.toc-list{scrollbar-width:thin}
+  }
+
+  @media(max-width:880px){.layout,html.toc-collapsed .layout{grid-template-columns:1fr}nav.toc,.toc-grip{display:none}
+    .mermaid{padding-left:0}.diagram .cap{padding-left:0}}
+  /* 印刷：コードブロック・ツリー図はすべて開き、ボタンと帯・位置のヘッダを出さない。目次は高さを制限せず、一覧をスクロールさせない */
+  @media print{
+    .ph{display:none}
+    nav.toc:where(:has(>.toc-list)){height:auto}
+    nav.toc>.toc-list{overflow:visible}
+    .cb-head,.cb-more{display:none}
+    .cb.cb-fold:not(.cb-open)>.cb-body>pre.code,.cb.cb-fold:not(.cb-open)>.cb-body>.tree{max-height:none;overflow:visible}
+    .cb.cb-fold:not(.cb-open)>.cb-body::after{display:none}
+  }
+</style>
+<script>
+  // 目次の幅調整：開閉ボタンと幅つまみを目次へ差し込む。資料ビューアのサイドメニューと同じ操作にする。
+  // 状態はブラウザに保存して資料をまたいで引き継ぐ（ビューアが更新時に資料を再読込しても戻らない）。
+  // 保存した状態は本文の描画前に当て、開いた目次が一瞬見える・幅が跳ねるのを防ぐ。
+  // mermaid の読み込みに失敗しても止まらないよう、mermaid より前の独立したブロックに置く
+  (function(){
+    var root=document.documentElement;
+    var COLLAPSE_KEY='hec-report.tocCollapsed';
+    var WIDTH_KEY='hec-report.tocWidth';
+    var MIN=120;
+    var DEFAULT=212;
+    // 幅の保存値は px の数値か FIT。FIT は資料ごとに目次の内容から幅を測り直す
+    var FIT='fit';
+    function recall(key){try{return localStorage.getItem(key);}catch(e){return null;}}
+    function remember(key,value){try{localStorage.setItem(key,value);}catch(e){/* 保存できなくても操作は効く */}}
+    function collapsed(){return root.classList.contains('toc-collapsed');}
+    var pref=recall(WIDTH_KEY)||String(DEFAULT);
+    var width=DEFAULT;
+    function setWidth(px){
+      var max=Math.max(MIN,Math.round(window.innerWidth*.45));
+      width=Math.min(max,Math.max(MIN,Math.round(px)));
+      root.style.setProperty('--toc',width+'px');
+    }
+    if(recall(COLLAPSE_KEY)==='1')root.classList.add('toc-collapsed');
+    if(pref!==FIT)setWidth(parseInt(pref,10)||DEFAULT);
+
+    document.addEventListener('DOMContentLoaded',function(){
+      var nav=document.querySelector('nav.toc');
+      if(!nav)return;
+      /** 目次の項目を折り返さずに並べたときの幅 */
+      function fitWidth(){
+        nav.classList.add('toc-measure');
+        var px=nav.getBoundingClientRect().width;
+        nav.classList.remove('toc-measure');
+        return Math.ceil(px)+2;
+      }
+      // 畳んでいる間は目次の中身が消えていて測れないため、FIT の適用は開いたときへ持ち越す
+      function applyPref(){
+        if(pref!==FIT)setWidth(parseInt(pref,10)||DEFAULT);
+        else if(!collapsed())setWidth(fitWidth());
+      }
+
+      var toggle=document.createElement('button');
+      toggle.type='button';
+      toggle.className='toc-toggle';
+      toggle.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path class="bar" d="M10 4v16"/></svg>';
+      function syncToggle(){
+        toggle.setAttribute('aria-expanded',String(!collapsed()));
+        toggle.title=collapsed()?'目次を表示する':'目次を隠す';
+      }
+      toggle.addEventListener('click',function(){
+        root.classList.toggle('toc-collapsed');
+        remember(COLLAPSE_KEY,collapsed()?'1':'0');
+        syncToggle();
+        applyPref();
+      });
+      nav.insertBefore(toggle,nav.firstChild);
+      syncToggle();
+
+      var grip=document.createElement('div');
+      grip.className='toc-grip';
+      grip.title='ドラッグで幅を調整（ダブルクリックで内容に合わせる）';
+      // 目次と本文の間の全高に置くため、目次ではなく2カラムの枠（.layout）へ入れる
+      nav.parentNode.insertBefore(grip,nav.nextSibling);
+      var drag=null;
+      grip.addEventListener('pointerdown',function(event){
+        event.preventDefault();
+        grip.setPointerCapture(event.pointerId);
+        drag={x:event.clientX,width:width};
+        grip.classList.add('dragging');
+        document.body.classList.add('toc-resizing');
+      });
+      grip.addEventListener('pointermove',function(event){
+        if(drag)setWidth(drag.width+event.clientX-drag.x);
+      });
+      function endDrag(event){
+        if(!drag)return;
+        var moved=event.clientX!==drag.x;
+        drag=null;
+        grip.classList.remove('dragging');
+        document.body.classList.remove('toc-resizing');
+        try{grip.releasePointerCapture(event.pointerId);}catch(e){/* 解放済み */}
+        // 動かさずに離した場合（ダブルクリックの1打目等）は保存値を変えない
+        if(moved){pref=String(width);remember(WIDTH_KEY,pref);}
+      }
+      grip.addEventListener('pointerup',endDrag);
+      grip.addEventListener('pointercancel',endDrag);
+      grip.addEventListener('dblclick',function(){
+        pref=FIT;
+        remember(WIDTH_KEY,pref);
+        applyPref();
+      });
+
+      window.addEventListener('resize',applyPref);
+      applyPref();
+    });
+  })();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>
+  // initialize は load を待たず同期実行する。load 内で initialize すると
+  // mermaid の自動実行が先行し、themeVariables の設定が効かない。
+  mermaid.initialize({startOnLoad:false,theme:'default',securityLevel:'loose',
+    themeVariables:{fontSize:'13px',primaryColor:'#e9edf2',primaryBorderColor:'#8a94a4',
+      lineColor:'#5b6675',primaryTextColor:'#2e3440',edgeLabelBackground:'#f4f6f8'},
+    flowchart:{curve:'basis',nodeSpacing:42,rankSpacing:60}});
+  window.addEventListener('load',function(){
+    mermaid.run({querySelector:'.mermaid'});
+  });
+</script>
+</head>
+<body>
+
+<header class="hero">
+  <div class="eyebrow">{{英字の小見出し（資料の種別。例: REPORT）}}</div>
+  <h1>{{資料タイトル}}</h1>
+  <!-- hero は eyebrow とタイトルのみ。資料概要文は置かない（本資料の目的と重複するため） -->
+</header>
+
+<div class="wrap">
+<div class="layout">
+
+<nav class="toc">
+  <div class="toc-list">
+    <div class="grp" style="--grp:var(--clean)"><span>はじめに</span></div>
+    <a href="#purpose">本資料の目的</a>
+    <div class="grp" style="--grp:var(--c1)"><span>{{カテゴリ名}}</span></div>
+    <a href="#{{セクションid}}">{{セクション名}}</a>
+    <!-- グループとセクションを追加。グループは本文側の .cat と1対1で対応させる。
+         グループの色は .grp の --grp に1つ与え、項目の左の縦線と、そのグループのセクション h2 の .ic を同じ色にする。
+         項目（a）には色の印を書かない。開閉ボタン・分割線・縦線の色の写しはスクリプトが組み立てる -->
+  </div>
+  <!-- 目次の項目（.grp と a）は、一覧（div.toc-list）の中に書く。目次が画面より長いときは一覧だけがスクロールする。
+       一覧の外には何も書かない（開閉ボタン等はスクリプトが組み立てる） -->
+</nav>
+
+<main>
+
+<div class="cat"><span>はじめに</span></div>
+
+<!-- 本資料の目的：内容の定義形で書く（手順語り禁止）。想定読者サブ見出しを必ず置く。
+     追加のサブ見出しはブリーフの指定がある場合のみ置く -->
+<section id="purpose">
+  <h2><span class="ic" style="background:var(--clean)"></span>本資料の目的</h2>
+  <p class="lead">{{本資料は…を定義する／整理する。}}</p>
+  <h3 class="subhd">想定読者</h3>
+  <p>{{誰が読む資料か}}</p>
+</section>
+
+<div class="cat"><span>{{カテゴリ名}}</span></div>
+
+<!-- 本文セクション：1セクション＝1主題。以下は構成要素の雛形であり、使うものだけ残して不要な要素は削除する。
+     セクションを増減したら TOC のリンク・カテゴリ（.cat）も同期する。
+     h2 の .ic は、属するグループの色（TOC の .grp の --grp と同じ色）にする。
+     見出し（h2）を持たないセクションを置く場合は、位置のヘッダに出す文言を data-ph に、印の色を --ph-c に書く
+     （例: <section id="prep" data-ph="構築準備" style="--ph-c:var(--gold)">） -->
+<section id="{{セクションid}}">
+  <h2><span class="ic" style="background:var(--c1)"></span>{{セクション名}}</h2>
+  <p class="lead">{{1〜2行の説明。長い説明は文を区切るかコールアウトへ切り出す}}</p>
+
+  <!-- コールアウト：先頭の <b> が1行目のタイトルになり、本文は改行して続く。
+       タイトルは件名のような言い切り（句点で終わる文章にしない）。本文中の <b> は通常の太字強調。
+       注記を末尾のセクションに集めない。必要な箇所へ都度コールアウトで書く -->
+  <div class="note"><b>{{要点の言い切りタイトル}}</b>{{補足の本文。}}</div>
+  <div class="warn"><b>{{リスク・トレードオフの言い切りタイトル}}</b>{{内容。}}</div>
+  <div class="aside"><b>{{例外・特殊事例の言い切りタイトル}}</b>{{内容。}}</div>
+  <div class="quote"><b>{{引用元の言い切りタイトル（例: 依頼原文）}}</b>{{原文をそのまま転記。}}</div>
+
+  <!-- 項目カード：1カード＝1概念。同種カードは同じ行構成（同じ行ラベル）に統一して比較できるようにする -->
+  <h3 class="subhd">{{小分類（並列に語るものを隣接させる）}}</h3>
+  <div class="egrid">
+    <div class="ent" style="--a:var(--c1)">
+      <div class="hd"><h4>{{項目名}}</h4><span class="kind">{{分類}}</span></div>
+      <div class="row"><span class="lb">{{行ラベルA}}</span><span class="v">{{…}}</span></div>
+      <div class="row hide"><span class="lb">{{行ラベルB（課題系）}}</span><ul class="mini"><li>{{…（根拠を添える）}}</li></ul></div>
+      <div class="row keep"><span class="lb">{{行ラベルC（利点系）}}</span><span class="v">{{…}}</span></div>
+    </div>
+  </div>
+
+  <!-- 番号付きステップ：順に実行する操作・工程に使う。先頭の <b> がタイトル、続きが説明 -->
+  <ol class="steps">
+    <li><b>{{ステップの言い切りタイトル}}</b>{{操作の説明。}}</li>
+  </ol>
+
+  <!-- 表：短い事実の列挙だけに使い、説明は表の外（コールアウト・地の文）へ書く。
+       評価は .ok（良）/ .mid（中）/ .ng（悪）。列幅は内容に合わせて自動調整される -->
+  <table class="tbl">
+    <thead><tr><th>{{列名}}</th><th>{{列名}}</th></tr></thead>
+    <tbody>
+      <tr><td>{{短い事実・値}}</td><td class="ok">{{評価}}</td></tr>
+    </tbody>
+  </table>
+
+  <!-- コードブロック：コマンド・コード例に使う（文中の短い識別子はインラインの <code>）。
+       中身はコードのテキストだけを書く（タグを入れない）。data-label に何のコードかを書く（ファイルならパス、コマンドなら実行するシェル）。
+       帯（コピー・ラベル・行数）・行番号・縞模様と、8行以上の開閉はスクリプトが組み立てる -->
+  <pre class="code" data-label="{{何のコードか（例: PowerShell 7 のコマンド・scripts/build.ps1）}}">{{コマンド・コード例}}</pre>
+
+  <!-- ツリー図：階層を持つ情報（ディレクトリ・モジュール構成等）は表ではなくツリー図で示す。
+       罫線はCSSが描画するため、けい線文字を並べない。フォルダ名は末尾に / を付けて書く（コピーの文字列にそのまま入る）。
+       data-label に何の図かを書く。帯（コピー2つ・ラベル・行数）と、8行以上の開閉はスクリプトが組み立てる -->
+  <div class="tree" data-label="{{何の図か（例: フォルダの構成）}}">
+    <div class="root">{{ルート}}/</div>
+    <ul>
+      <li><span class="f">{{ファイル名}}</span><span class="cm">{{行末の説明}}</span></li>
+      <li><span class="f"><b>{{ディレクトリ名}}/</b></span>
+        <ul>
+          <li><span class="f">{{ファイル名}}</span><span class="cm">{{行末の説明}}</span></li>
+        </ul>
+      </li>
+    </ul>
+  </div>
+
+  <!-- 折りたたみ：そのまま並べると視認性が落ちるものにだけ使う。数件程度の列挙は畳まず直接書く。
+       一覧を畳むときは件数を添える -->
+  <details class="fold">
+    <summary>{{折りたたみタイトル（例: 検出箇所の一覧（全12件））}}</summary>
+    <ul>
+      <li>{{項目}}</li>
+    </ul>
+  </details>
+
+  <!-- 図：凡例は図の直上に折りたたみで置き、キャプションは図の内容説明に徹する。
+       図種は flowchart TD（処理フロー）/ classDiagram（クラス構造）/ stateDiagram-v2（状態遷移）/ sequenceDiagram（時系列）から選ぶ。
+       flowchart と stateDiagram-v2 は classDef で色分けし色の凡例を置く。
+       classDiagram と sequenceDiagram は色分けを解釈しないため、記号（◁── 継承 / ◆── 合成 / ──▶ 実線 等）の凡例で代替する -->
+  <div class="diagram">
+    <details class="fold">
+      <summary>凡例（ノードの色分け）</summary>
+      <ul style="list-style:none;padding-left:4px;font-size:13px">
+        <li><span class="sw" style="background:#dce8f5;border:1px solid #4a7ab0"></span>青 = {{色の意味}}</li>
+      </ul>
+    </details>
+    <pre class="mermaid">
+flowchart TD
+  A["{{起点}}"] --> B["{{処理}}"]
+  classDef cIn fill:#dce8f5,stroke:#4a7ab0,color:#243447
+  classDef cProc fill:#f6e3d7,stroke:#c26a3d,color:#4d2c18
+  class A cIn
+  class B cProc
+    </pre>
+    <div class="cap">{{図のキャプション}}</div>
+  </div>
+</section>
+
+<footer class="foot">
+  {{資料タイトル}} — {{一行要約}}。
+</footer>
+
+</main>
+</div>
+</div>
+<script>
+  // 読み手の操作を助ける表示を組み立てる。本文の HTML（コードブロック・ツリー図の中身、見出し）は書き換えない。
+  //   1. コードブロック（pre.code）とツリー図（div.tree）：上端の帯（コピーボタン・開閉の目印・ラベル・行数）、8行以上の折りたたみ。
+  //      8行以上のものは、先頭3行だけを見せる状態と全部を見せる状態の2つを持ち、最初は先頭3行だけにする。
+  //      上端の帯と下端の帯（残り N 行を表示／折りたたむ）のどちらを押しても、この2つを切り替える（コピーボタンを押したときは開閉しない）。
+  //      8行未満のものは開閉しない（開閉の目印を出さず、帯を押しても何も起きない）。
+  //      コードブロックには行番号と縞模様の行を、ツリー図には説明つき・名前だけの2つのコピーボタンを置く。
+  //      ラベルは本文の data-label をそのまま出し、無ければ出さない（何のコードかを推測しない）
+  //   2. 目次の大項目の線：.grp の --grp（大項目の色）を、後ろに続く項目（次の .grp まで）へ写す
+  //   3. 目次の一覧のスクロール：目次を画面の高さに収め、一覧（.toc-list）だけをスクロールする。
+  //      スクロールバーの幅を測って --toc-sb に与え、目次の下端を画面の下端から 18px に保ち、今読んでいる項目が一覧の外へ出たら一覧を送って見せる
+  //   4. 位置のヘッダ：今読んでいるセクションの見出し（見出しを持たないセクションでは data-ph の文言）を本文の列の上端に残す
+  //   5. 目次の強調：今読んでいるセクションの目次のリンクに印を付ける
+  // 本文の後で同期に実行し、最初の描画から組み立てた形で見せる。
+  // マニュアルの部品のスクリプトは、このブロックと「位置合わせ」のブロックの後に置く（組み立てたコードブロックの行を使うため）
+  (function(){
+    var root=document.documentElement;
+    /** URL のハッシュ・リンクの href の # より後ろを id として読む。符号化が壊れているときはそのまま使う */
+    function idOf(hash){
+      var s=String(hash||'').replace(/^#/,'');
+      try{return decodeURIComponent(s);}catch(e){return s;}
+    }
+    // 位置のヘッダを作るまでは何もしない（コードブロック・ツリー図の開閉から呼ばれる）
+    var schedule=function(){};
+
+    /* ---------- 1. コードブロック・ツリー図 ---------- */
+    var FOLD_MIN=8;    // この行数以上のコードブロック・ツリー図を畳む
+    var PREVIEW=3;     // 畳んだときに見せる行数
+    var DONE_MS=1500;  // コピーの結果をボタンに出しておく時間
+    // コピーボタンのアイコン（目次の開閉ボタンと同じ線画）。重なった2枚の四角と、押した後のチェック
+    var SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+    var ICON_COPY=SVG+' class="cb-i-copy"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 9V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h4"/></svg>';
+    var ICON_DONE=SVG+' class="cb-i-done"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+    /** クリップボードへ書く。Clipboard API が無い・拒まれた場合は、一時的な textarea を選択してコピーする */
+    function writeClipboard(text){
+      function viaTextarea(){
+        var active=document.activeElement;
+        var ta=document.createElement('textarea');
+        ta.value=text;
+        ta.setAttribute('readonly','');
+        ta.style.cssText='position:fixed;top:0;left:0;width:1px;height:1px;opacity:0';
+        document.body.appendChild(ta);
+        ta.select();
+        var ok=false;
+        try{ok=document.execCommand('copy');}catch(e){ok=false;}
+        document.body.removeChild(ta);
+        if(active&&active.focus)active.focus();
+        return ok?Promise.resolve():Promise.reject(new Error('copy failed'));
+      }
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        return navigator.clipboard.writeText(text).catch(viaTextarea);
+      }
+      return viaTextarea();
+    }
+
+    /**
+     * 8行以上のコードブロック・ツリー図を、全部を見せる（open が true）・先頭の数行だけにする。
+     * 上端と下端の開閉のボタンに状態を持たせ、読み上げに伝える。下端の帯の文言も合わせる
+     */
+    function setOpen(box,open){
+      box.classList.toggle('cb-open',open);
+      box.querySelector(':scope>.cb-head>.cb-tg').setAttribute('aria-expanded',String(open));
+      var more=box.querySelector(':scope>.cb-more');
+      more.textContent=open?'▴ 折りたたむ':'▾ 残り '+box.getAttribute('data-cb-rest')+' 行を表示';
+      more.setAttribute('aria-expanded',String(open));
+    }
+
+    /**
+     * コピーボタンを作る。c.title：ボタンの名前（title・aria-label）、c.text：書き込む文字列を返す関数（押したときに呼ぶ）、
+     * c.tag：アイコンの右に添える文字（無ければアイコンだけ）。msg：コピーできなかったときの文言の欄（同じ帯のボタンで共有する）
+     */
+    function buildCopy(c,msg){
+      var copy=document.createElement('button');
+      copy.type='button';
+      copy.className=c.tag?'cb-copy cb-copy-t':'cb-copy';
+      copy.innerHTML=ICON_COPY+ICON_DONE;
+      if(c.tag){
+        var tag=document.createElement('span');
+        tag.textContent=c.tag;
+        copy.appendChild(tag);
+      }
+      function label(t){copy.title=t;copy.setAttribute('aria-label',t);}
+      label(c.title);
+      var timer=0;
+      /** 押した結果を出す。成功はチェックのアイコン、失敗は赤い枠と横の文言。DONE_MS の後に戻す */
+      function showResult(ok){
+        clearTimeout(timer);
+        copy.classList.remove('done','fail');
+        copy.classList.add(ok?'done':'fail');
+        label(ok?'コピーしました':'コピーできませんでした');
+        msg.textContent=ok?'':'コピーできませんでした';
+        timer=setTimeout(function(){
+          copy.classList.remove('done','fail');
+          label(c.title);
+          msg.textContent='';
+        },DONE_MS);
+      }
+      copy.addEventListener('click',function(){
+        writeClipboard(c.text()).then(function(){showResult(true);},function(){showResult(false);});
+      });
+      return copy;
+    }
+
+    /**
+     * 外枠（上端の帯・中身・8行以上は下端の帯）を組み立て、el（pre.code・div.tree）を中身にする。
+     * n：行数。name：ラベル（無ければ出さない）。copies：コピーボタン（buildCopy の c）の並び
+     */
+    function buildFrame(el,n,name,copies){
+      // 外枠。置かれた場所ごとの余白（折りたたみの中・分岐の中など）を保つため、元の要素の余白を写す
+      var cs=getComputedStyle(el);
+      var box=document.createElement('div');
+      box.className='cb';
+      box.style.margin=[cs.marginTop,cs.marginRight,cs.marginBottom,cs.marginLeft].join(' ');
+
+      var head=document.createElement('div');
+      head.className='cb-head';
+      // コピーできなかったときの文言。ボタンの横に出す
+      var msg=document.createElement('span');
+      msg.className='cb-msg';
+      msg.setAttribute('role','status');
+      copies.forEach(function(c){head.appendChild(buildCopy(c,msg));});
+      head.appendChild(msg);
+      // 開閉のボタン：開閉の目印（CSS の疑似要素）・ラベル・行数を包む。キーボードでも開閉でき、読み上げには開閉の状態が伝わる。
+      // 8行未満のものは開閉しないため、ボタンにせず同じ並びを包むだけにする（Tab で止まらない）
+      var foldable=n>=FOLD_MIN;
+      var tg=document.createElement(foldable?'button':'span');
+      if(foldable)tg.type='button';
+      tg.className='cb-tg';
+      // ラベル：data-label の文言をそのまま出す。パス（/ を含む）はフォルダとファイル名に分け、狭いときはフォルダの部分から切る
+      if(name){
+        var tag=document.createElement('span');
+        tag.className='cb-label';
+        tag.title=name;
+        var cut=name.lastIndexOf('/')+1;
+        [[name.slice(0,cut),'cb-label-dir'],[name.slice(cut),'cb-label-base']].forEach(function(part){
+          if(!part[0])return;
+          var s=document.createElement('span');
+          s.className=part[1];
+          s.textContent=part[0];
+          tag.appendChild(s);
+        });
+        tg.appendChild(tag);
+      }
+      var count=document.createElement('span');
+      count.className='cb-count';
+      count.textContent=n+' 行';
+      tg.appendChild(count);
+      head.appendChild(tg);
+
+      var body=document.createElement('div');
+      body.className='cb-body';
+      el.parentNode.insertBefore(box,el);
+      box.appendChild(head);
+      box.appendChild(body);
+      body.appendChild(el);
+
+      if(!foldable){box.classList.add('cb-static');return;}
+      box.classList.add('cb-fold');
+      box.setAttribute('data-cb-rest',String(n-PREVIEW));
+      var more=document.createElement('button');
+      more.type='button';
+      more.className='cb-more';
+      box.appendChild(more);
+      // 上端の帯：ボタンを押した（キーボードの Enter・Space を含む）ときも、この帯の click で開閉する。コピーボタンを押したときは開閉しない
+      head.addEventListener('click',function(e){
+        if(e.target.closest('.cb-copy'))return;
+        setOpen(box,!box.classList.contains('cb-open'));
+        schedule();
+      });
+      // 下端の帯：上端の帯と同じ開閉。畳んだときは、押した帯が画面の同じ位置に残るようにスクロールを戻す
+      more.addEventListener('click',function(){
+        var before=more.getBoundingClientRect().top;
+        setOpen(box,!box.classList.contains('cb-open'));
+        if(!box.classList.contains('cb-open')){
+          window.scrollBy({top:more.getBoundingClientRect().top-before,behavior:'instant'});
+        }
+        schedule();
+      });
+      setOpen(box,false);
+    }
+
+    function buildCodeBlock(pre){
+      var text=pre.textContent;
+      var trailing=/\n$/.test(text);
+      var lines=(trailing?text.slice(0,-1):text).split('\n');
+      var n=lines.length;
+      // 書き込むのは、押したときに表示しているコードの全文（行番号なし。折りたたみ・開閉の状態によらない）。
+      // 行に分けた後の文字列は元のコードと同じで、表示時に値を置き換えた箇所（マニュアルの資料内パラメータ）は置き換えた値になる
+      buildFrame(pre,n,pre.getAttribute('data-label'),[{title:'コピー',text:function(){return pre.textContent;}}]);
+
+      // 1行ずつ span で囲む。改行文字は各行の末尾に残し、選択してコピーした内容の改行を元のコードと同じにする
+      var frag=document.createDocumentFragment();
+      for(var i=0;i<n;i++){
+        var line=document.createElement('span');
+        line.className='cb-l';
+        line.textContent=lines[i]+(i<n-1||trailing?'\n':'');
+        frag.appendChild(line);
+      }
+      pre.textContent='';
+      pre.appendChild(frag);
+      // 行番号の欄の幅（行数の桁数）
+      pre.style.setProperty('--cb-w',String(n).length+'ch');
+    }
+    [].forEach.call(document.querySelectorAll('pre.code'),buildCodeBlock);
+
+    /** 等幅で表示したときの幅（全角の文字は2、それ以外は1）。説明の開始位置をそろえるのに使う */
+    function textWidth(s){
+      var w=0;
+      for(var i=0;i<s.length;i++){
+        var c=s.charCodeAt(i);
+        w+=c>=0x2e80&&!(c>=0xff61&&c<=0xff9f)?2:1;
+      }
+      return w;
+    }
+    /**
+     * ツリー図の行を上から順に並べる。1行は {pre：罫線, name：名前, note：説明}。
+     * 罫線は README の構成図と同じ形（├── └── │）にする。名前は本文に書いたとおりにする（フォルダの末尾の / も本文のまま）
+     */
+    function treeRows(tree){
+      var rows=[];
+      function clean(el){return el?el.textContent.replace(/\s+/g,' ').trim():'';}
+      var top=tree.querySelector(':scope>.root');
+      if(top)rows.push({pre:'',name:clean(top),note:''});
+      (function walk(ul,indent){
+        if(!ul)return;
+        var items=[].filter.call(ul.children,function(li){return li.tagName==='LI';});
+        items.forEach(function(li,i){
+          var last=i===items.length-1;
+          rows.push({pre:indent+(last?'└── ':'├── '),name:clean(li.querySelector(':scope>.f')),note:clean(li.querySelector(':scope>.cm'))});
+          walk(li.querySelector(':scope>ul'),indent+(last?'    ':'│   '));
+        });
+      })(tree.querySelector(':scope>ul'),'');
+      return rows;
+    }
+    /** 罫線のテキストのツリー。説明つきでは、説明のある行の名前の右に説明を並べ、開始位置を最も長い名前の行の2文字後ろにそろえる */
+    function treeText(rows,withNotes){
+      var col=0;
+      if(withNotes)rows.forEach(function(r){if(r.note)col=Math.max(col,textWidth(r.pre+r.name));});
+      return rows.map(function(r){
+        var line=r.pre+r.name;
+        return withNotes&&r.note?line+' '.repeat(col-textWidth(line)+2)+r.note:line;
+      }).join('\n');
+    }
+    function buildTree(tree){
+      var n=treeRows(tree).length;
+      if(!n)return;
+      // 書き込む文字列は、押したときのツリー図から作る
+      buildFrame(tree,n,tree.getAttribute('data-label'),[
+        {title:'説明つきでコピー',tag:'説明つき',text:function(){return treeText(treeRows(tree),true);}},
+        {title:'名前だけコピー',tag:'名前だけ',text:function(){return treeText(treeRows(tree),false);}}
+      ]);
+    }
+    [].forEach.call(document.querySelectorAll('.tree'),buildTree);
+
+    // ページ内リンク（押したリンク・URL のハッシュの変化・読み込み時のハッシュ）の飛び先が、先頭の数行だけにしたコードブロック・ツリー図の中、
+    // またはその直前の要素のときは、全部を見せる
+    function revealFrame(id){
+      var el=id&&document.getElementById(id);
+      if(!el)return;
+      var box=el.closest('.cb');
+      var next=el.nextElementSibling;
+      if(!box&&next&&next.classList.contains('cb'))box=next;
+      if(box&&box.classList.contains('cb-fold')&&!box.classList.contains('cb-open')){setOpen(box,true);schedule();}
+    }
+    revealFrame(idOf(location.hash));
+    // リンクを押したときは、ブラウザが飛び先へスクロールする前に開く
+    document.addEventListener('click',function(e){
+      var a=e.target.closest&&e.target.closest('a[href^="#"]');
+      if(a)revealFrame(idOf(a.getAttribute('href')));
+    });
+    window.addEventListener('hashchange',function(){revealFrame(idOf(location.hash));});
+
+    /* ---------- 2. 目次の大項目の線 ---------- */
+    // 各項目は、直前にある大項目（.grp）の色になる。色の無い大項目の項目には写さない（線は罫線の色になる）。
+    // 項目は目次の一覧（.toc-list）の中に並ぶ。一覧で包んでいない古い書き方の目次では、目次の直下に並ぶ
+    var nav=document.querySelector('nav.toc');
+    var tocList=nav&&nav.querySelector(':scope>.toc-list');
+    if(nav){
+      var grp='';
+      [].forEach.call((tocList||nav).children,function(el){
+        if(el.classList.contains('grp'))grp=getComputedStyle(el).getPropertyValue('--grp').trim();
+        else if(el.tagName==='A'&&grp)el.style.setProperty('--grp',grp);
+      });
+    }
+
+    /* ---------- 3. 目次の一覧のスクロール ---------- */
+    // 一覧で包んだ目次に限る（古い書き方の目次は、目次の全体をそのまま並べる）
+    if(tocList)scrollTocList(nav,tocList);
+    /**
+     * 目次の一覧（list）だけをスクロールさせる。
+     *   (1) スクロールバーの幅を測り、目次の --toc-sb に与える。一覧の外の要素は、これで右端を一覧の項目の右端にそろえる。
+     *       畳んでいる間は測れないため、目次を開いたときと画面の大きさが変わったときに測り直す
+     *   (2) 目次の高さを合わせ、目次の下端を画面の下端から GAP の位置に保つ。
+     *       目次の上端は、ページの上端の題名の帯（hero）が見えている間は下がり、画面の上端に着くと止まる（sticky）。今の上端の位置から高さを決める
+     *   (3) 今読んでいる項目（5 の目次の強調が aria-current を付けたリンク）が一覧の外に出たら、一覧を送って見せる。
+     *       ページはスクロールさせない。読み手が一覧を手で送っている間も、今読んでいる項目が替わったときだけ動かす
+     */
+    function scrollTocList(nav,list){
+      // (1) スクロールバーの幅
+      function measureScrollbar(){
+        if(!list.offsetWidth)return;
+        nav.style.setProperty('--toc-sb',(list.offsetWidth-list.clientWidth)+'px');
+      }
+      measureScrollbar();
+      window.addEventListener('resize',measureScrollbar);
+
+      // (2) 目次の高さ
+      var GAP=18;       // 画面の下端から目次の下端までの幅（sticky の上端の 18px とそろえる）
+      var MIN_H=160;    // 画面が低くても、一覧を送れる高さを残す
+      var fitting=false;
+      function fitHeight(){
+        fitting=false;
+        // 畳んでいる間は開閉ボタンだけなので、高さを決めない
+        if(root.classList.contains('toc-collapsed')){nav.style.height='';return;}
+        var top=Math.max(0,nav.getBoundingClientRect().top);
+        nav.style.height=Math.max(MIN_H,window.innerHeight-top-GAP)+'px';
+      }
+      function scheduleFit(){
+        if(fitting)return;
+        fitting=true;
+        requestAnimationFrame(fitHeight);
+      }
+      window.addEventListener('scroll',scheduleFit,{passive:true});
+      window.addEventListener('resize',scheduleFit);
+      fitHeight();
+
+      if(!window.MutationObserver)return;
+      // 目次を開閉したら（html の class）、スクロールバーの幅と目次の高さを合わせ直す
+      new MutationObserver(function(){measureScrollbar();fitHeight();}).observe(root,{attributes:true,attributeFilter:['class']});
+
+      // (3) 今読んでいる項目を見せる
+      var MARGIN=24;  // 一覧の上端・下端から、項目を離して見せる幅
+      function reveal(a){
+        var lr=list.getBoundingClientRect();
+        var ar=a.getBoundingClientRect();
+        if(ar.top<lr.top+MARGIN)list.scrollTop-=lr.top+MARGIN-ar.top;
+        else if(ar.bottom>lr.bottom-MARGIN)list.scrollTop+=ar.bottom-(lr.bottom-MARGIN);
+      }
+      new MutationObserver(function(records){
+        records.forEach(function(r){if(r.target.getAttribute('aria-current'))reveal(r.target);});
+      }).observe(list,{subtree:true,attributes:true,attributeFilter:['aria-current']});
+    }
+
+    /* ---------- 4. 位置のヘッダ ・ 5. 目次の強調 ---------- */
+    // 今の位置の単位を本文の順に並べる。単位はセクション1つで、位置のヘッダに出すまとまり（group）と、その見出し（head）を持つ。
+    //   - 見出し（h2）を持つセクション：位置のヘッダにその見出しを出す
+    //   - 見出しを持たないセクション（section の data-ph にヘッダの文言、--ph-c に印の色を持つ）：
+    //     位置のヘッダにその文言を出す。セクションの見出しは、直前の大項目の見出し（.cat）とする
+    //   - どちらでもないセクションは単位にしない（直前の単位の続きとして扱う）
+    var main=document.querySelector('.layout>main');
+    var units=[];
+    if(main){
+      [].forEach.call(main.querySelectorAll('section[id]'),function(s){
+        var h2=s.querySelector(':scope>h2');
+        if(h2){units.push({el:s,group:s,head:h2});return;}
+        if(!s.hasAttribute('data-ph'))return;
+        var head=s.previousElementSibling;
+        while(head&&!head.classList.contains('cat'))head=head.previousElementSibling;
+        head=head||s.firstElementChild||s;
+        units.push({el:s,group:s,head:head});
+      });
+    }
+    if(!units.length)return;
+
+    var ph=document.createElement('div');
+    ph.className='ph';
+    ph.innerHTML='<div class="ph-bar"><a class="ph-sec"><span class="ph-ic"></span><span class="ph-t"></span></a></div>';
+    main.insertBefore(ph,main.firstChild);
+    var secLink=ph.querySelector('.ph-sec');
+
+    var phH=33;
+    function measure(){phH=parseFloat(getComputedStyle(root).getPropertyValue('--ph-h'))||33;}
+    measure();
+
+    /** 判定の線より上に上端がある最後の単位 */
+    function currentUnit(y){
+      var cur=null;
+      for(var i=0;i<units.length;i++){
+        if(units[i].el.getBoundingClientRect().top<=y)cur=units[i];else break;
+      }
+      // 最後までスクロールしたら、判定の線に届かない末尾の単位を今の位置とする
+      if(window.innerHeight+window.scrollY>=root.scrollHeight-2)cur=units[units.length-1];
+      return cur;
+    }
+
+    // ヘッダの文言はまとまりごとに決まる。同じまとまりの中では描き直さない
+    var shownGroup=null;
+    function render(u){
+      if(u.group===shownGroup)return;
+      shownGroup=u.group;
+      var g=u.group;
+      var h2=g.querySelector(':scope>h2');
+      var text,color;
+      if(h2){
+        var ic=h2.querySelector('.ic');
+        text=h2.textContent;
+        color=ic?getComputedStyle(ic).backgroundColor:'transparent';
+      }else{
+        text=g.getAttribute('data-ph');
+        color=getComputedStyle(g).getPropertyValue('--ph-c').trim()||'transparent';
+      }
+      secLink.href='#'+g.id;
+      secLink.querySelector('.ph-t').textContent=text.replace(/\s+/g,' ').trim();
+      secLink.querySelector('.ph-ic').style.background=color;
+    }
+
+    var tocLinks={};
+    [].forEach.call(document.querySelectorAll('nav.toc a[href^="#"]'),function(a){
+      tocLinks[idOf(a.getAttribute('href'))]=a;
+    });
+    var tocActive=null;
+    // 目次に項目の無い単位（見出しを持たないセクション等）では、どのリンクも強調しない
+    function markToc(u){
+      // 目次を畳んでいる間は何もしない
+      if(root.classList.contains('toc-collapsed'))return;
+      var a=u&&tocLinks[u.el.id]||null;
+      if(a===tocActive)return;
+      if(tocActive)tocActive.removeAttribute('aria-current');
+      if(a)a.setAttribute('aria-current','location');
+      tocActive=a;
+    }
+
+    var ticking=false;
+    function update(){
+      ticking=false;
+      // 判定の線：ヘッダの下端。飛び先の余白（ヘッダの高さ＋10px）に置かれた要素が、今の位置になるようにする
+      var y=phH+16;
+      var u=currentUnit(y);
+      markToc(u);
+      // セクションの見出し（h2。見出しを持たないセクションは大項目の見出し）が画面の上へ出ていくまでは、ヘッダを出さない
+      var on=!!u&&u.head.getBoundingClientRect().bottom<=0;
+      ph.classList.toggle('on',on);
+      if(on)render(u);
+    }
+    schedule=function(){
+      if(ticking)return;
+      ticking=true;
+      requestAnimationFrame(update);
+    };
+    window.addEventListener('scroll',schedule,{passive:true});
+    window.addEventListener('resize',function(){measure();schedule();});
+    window.addEventListener('load',schedule);
+    window.addEventListener('hashchange',schedule);
+    // 目次の開閉（html の class）が変わったら、目次の強調を合わせ直す
+    new MutationObserver(schedule).observe(root,{attributes:true,attributeFilter:['class']});
+    schedule();
+  })();
+</script>
+<script>
+  // ページ内リンク付き（…#section-id 等）で開いたときの位置合わせ。
+  // ブラウザが飛び先へスクロールした後にも、表示の組み立て（コードブロックの帯・マニュアルの手順カードの開閉等）や、
+  // 図（mermaid）の描画で飛び先の位置がずれる。そのため組み立ての後（DOMContentLoaded。後ろのブロックの組み立ても済んでいる）に
+  // 飛び先へ合わせ直し、読み込み直後の高さの変化にも、読み手が操作するまで追従する。
+  // 飛び先が閉じた折りたたみ（またはその中）のときは開く。
+  // 再読込・戻る／進むでは、ブラウザ（と資料ビューア）が前の位置へ戻すため何もしない。
+  // ページ内リンクを押したときの動きは変えない
+  (function(){
+    var raw=location.hash.slice(1);
+    if(!raw)return;
+    var id=raw;
+    try{id=decodeURIComponent(raw);}catch(e){/* 符号化が壊れているときはそのまま使う */}
+    var entry=performance.getEntriesByType?performance.getEntriesByType('navigation')[0]:null;
+    if(entry&&entry.type!=='navigate')return;
+    var el=document.getElementById(id);
+    if(!el)return;
+    for(var p=el;p;p=p.parentElement){if(p.tagName==='DETAILS'&&!p.open)p.open=true;}
+
+    var SETTLE_MS=3000;  // 読み込みの完了から、高さの変化に追従し続ける時間
+    var active=true;
+    /** 飛び先の上端を、飛び先の余白（scroll-margin-top）の分だけ画面の上端から離して止める */
+    function align(){
+      if(!active)return;
+      var margin=parseFloat(getComputedStyle(el).scrollMarginTop)||0;
+      var top=Math.max(0,el.getBoundingClientRect().top+window.scrollY-margin);
+      if(Math.abs(top-window.scrollY)>=1)window.scrollTo({top:top,behavior:'instant'});
+    }
+    var STOP_EVENTS=['wheel','touchstart','keydown','mousedown'];
+    var observer=window.ResizeObserver?new ResizeObserver(align):null;
+    function stop(){
+      if(!active)return;
+      active=false;
+      if(observer)observer.disconnect();
+      STOP_EVENTS.forEach(function(name){window.removeEventListener(name,stop,true);});
+      window.removeEventListener('hashchange',stop);
+    }
+    // 読み手がスクロール・キー・クリックで操作したら、以後は合わせ直さない
+    STOP_EVENTS.forEach(function(name){window.addEventListener(name,stop,{capture:true,passive:true});});
+    window.addEventListener('hashchange',stop);
+    function start(){
+      if(observer)observer.observe(document.querySelector('.layout>main')||document.body);
+      align();
+    }
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);
+    else start();
+    window.addEventListener('load',function(){align();setTimeout(stop,SETTLE_MS);});
+  })();
+</script>
+</body>
+</html>
