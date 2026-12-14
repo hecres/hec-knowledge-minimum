@@ -16,7 +16,7 @@
  *   - skills/<名前>/ → <COPILOT_HOME>/skills/<名前>（ジャンクション）
  *   - scripts/ → <COPILOT_HOME>/scripts（ジャンクション）。スキルの本文が
  *     `<本スキルのディレクトリ>/../../scripts/...` でスクリプトを指すため
- *   - 全体の git の無視リストに `.hec-local/` の行を足す（備忘録・作業ファイルの置き場）
+ *   - 全体の git の無視リストに `.hec-local/` の行を足す（作業リポジトリの、コミットしないファイルの置き場）
  *
  * 拡張を重ねるもの:
  *   - <COPILOT_HOME>/hec-minimum-ext → 拡張のルート（ジャンクション。拡張の入口）
